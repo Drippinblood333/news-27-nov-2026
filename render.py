@@ -1,295 +1,265 @@
-"""Draw the 27 November 2026 world-news poster (1024x1024 PNG).
+#!/usr/bin/env python3
+"""Draw the 27 Nov 2026 one-page news poster (1024x1024, deterministic)."""
 
-One page, one day: a dark lead panel on the Gulf war widening, eight
-story cards, and a ticker of the day's other news. Every story was
-checked against wire reporting of 27 November 2026 before it was drawn.
-Deterministic: fixed layout, fixed fonts, no timestamps, no randomness.
-"""
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-PAPER = (247, 243, 234)
-INK = (18, 18, 18)
-MUTED = (92, 88, 80)
-RED = (178, 32, 44)
-NAVY = (20, 33, 61)
-NAVY2 = (28, 46, 84)
-CARD = (255, 255, 255)
-RULE = (60, 58, 52)
-ORANGE = (232, 90, 20)
-GOLD = (245, 180, 40)
-TEAL = (14, 122, 110)
-BLUE = (36, 84, 160)
+SIZE = 1024
+MARGIN = 40
+CONTENT_W = SIZE - 2 * MARGIN
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+CREAM = (247, 243, 232)
+INK = (24, 24, 24)
+NAVY = (26, 38, 66)
+RED = (178, 34, 34)
+GREY = (110, 110, 108)
+CARD_BG = (255, 255, 255)
+CARD_EDGE = (205, 200, 190)
+SKY = (150, 196, 228)
+SEA = (18, 64, 110)
+
+SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
-def F(path, size):
+def font(path, size):
     return ImageFont.truetype(path, size)
 
 
-def wrap(d, text, fnt, width):
-    """Greedy word wrap; returns a list of lines that fit `width`."""
-    lines, cur = [], ""
-    for word in text.split():
-        trial = (cur + " " + word).strip()
-        if d.textlength(trial, font=fnt) <= width:
-            cur = trial
+def wrap(draw, text, fnt, width, max_lines=None):
+    """Greedy word wrap; optionally clamp to max_lines with an ellipsis."""
+    words = text.split()
+    lines, current = [], ""
+    for word in words:
+        trial = word if not current else current + " " + word
+        if draw.textlength(trial, font=fnt) <= width:
+            current = trial
         else:
-            if cur:
-                lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    if max_lines is not None and len(lines) > max_lines:
+        lines = lines[:max_lines]
+        while draw.textlength(lines[-1] + " ...", font=fnt) > width and len(lines[-1]) > 1:
+            lines[-1] = lines[-1][:-1]
+        lines[-1] = lines[-1].rstrip() + " ..."
     return lines
 
 
-def draw_lines(d, x, y, lines, fnt, fill, spacing=3):
+def masthead(draw):
+    title = font(SERIF_B, 62)
+    draw.text((MARGIN, 22), "THE WORLD IN ONE DAY", font=title, fill=INK)
+    date_f = font(SANS_B, 25)
+    draw.text((MARGIN, 100), "FRIDAY  \u2022  27 NOVEMBER 2026", font=date_f, fill=RED)
+    tag_f = font(SANS_B, 20)
+    tag = "ONE DAY \u2022 ONE PAGE"
+    draw.text((SIZE - MARGIN - draw.textlength(tag, font=tag_f), 104), tag,
+              font=tag_f, fill=GREY)
+    draw.line([(MARGIN, 136), (SIZE - MARGIN, 136)], fill=INK, width=3)
+    draw.line([(MARGIN, 142), (SIZE - MARGIN, 142)], fill=INK, width=1)
+
+
+def lead_art(draw, x, y, w, h):
+    """Small flat illustration: tanker on fire, drone above, waves below."""
+    draw.rectangle([x, y, x + w, y + h], fill=SKY)
+    # drone: body + four rotors
+    cx, cy = x + w - 70, y + 34
+    draw.ellipse([cx - 12, cy - 8, cx + 12, cy + 8], fill=(40, 40, 40))
+    draw.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=RED)
+    for dx, dy in ((-34, -16), (34, -16), (-34, 16), (34, 16)):
+        draw.ellipse([cx + dx - 16, cy + dy - 3, cx + dx + 16, cy + dy + 3],
+                     fill=(90, 90, 90))
+    draw.line([(cx, cy), (cx - 30, cy - 14)], fill=(60, 60, 60), width=2)
+    draw.line([(cx, cy), (cx + 30, cy - 14)], fill=(60, 60, 60), width=2)
+    draw.line([(cx, cy), (cx - 30, cy + 14)], fill=(60, 60, 60), width=2)
+    draw.line([(cx, cy), (cx + 30, cy + 14)], fill=(60, 60, 60), width=2)
+    # smoke puffs
+    for sx, sy, r in ((cx - 44, cy + 44, 7), (cx - 30, cy + 62, 9), (cx - 52, cy + 78, 6)):
+        draw.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(235, 235, 235))
+    # tanker: hull, deck boxes, funnel
+    hy = y + h - 58
+    draw.polygon([(x + 18, hy), (x + w - 18, hy), (x + w - 34, hy + 26),
+                  (x + 34, hy + 26)], fill=(30, 30, 34))
+    draw.rectangle([x + 44, hy - 26, x + w - 120, hy], fill=(105, 105, 108))
+    draw.rectangle([x + w - 108, hy - 42, x + w - 66, hy], fill=RED)
+    # flames on deck
+    for fx in (x + 90, x + 190):
+        draw.polygon([(fx - 14, hy - 26), (fx, hy - 62), (fx + 14, hy - 26)],
+                     fill=(255, 140, 0))
+        draw.polygon([(fx - 7, hy - 26), (fx, hy - 46), (fx + 7, hy - 26)],
+                     fill=(255, 215, 0))
+    # waves
+    wy = y + h - 26
+    draw.rectangle([x, wy, x + w, y + h], fill=SEA)
+    for wx in range(x + 8, x + w - 8, 34):
+        draw.arc([wx, wy - 8, wx + 30, wy + 10], 180, 360, fill=(255, 255, 255), width=2)
+
+
+def lead_block(draw):
+    top, height = 150, 226
+    draw.rectangle([MARGIN, top, SIZE - MARGIN, top + height], fill=NAVY)
+    lx = MARGIN + 16
+    text_w = 560
+    kicker = font(SANS_B, 21)
+    draw.text((lx, top + 14), "THE GULF  \u2022  IRAN WAR \u2014 WIDENS",
+              font=kicker, fill=(232, 120, 90))
+    head = font(SERIF_B, 36)
+    lines = wrap(draw, "US DISABLES SHIP, TWO TANKERS HIT MINES", head, text_w)
+    yy = top + 46
     for line in lines:
-        d.text((x, y), line, font=fnt, fill=fill)
-        y += fnt.size + spacing
-    return y
+        draw.text((lx, yy), line, font=head, fill=(255, 255, 255))
+        yy += 43
+    body = font(SANS, 19)
+    blurb = ("CENTCOM disabled the Pacific Archer in the Gulf of Oman as it tried "
+             "to run the US blockade. Two tankers hit mines in Hormuz; Kuwait "
+             "summoned Iran's envoy.")
+    yy += 6
+    for line in wrap(draw, blurb, body, text_w, max_lines=3):
+        draw.text((lx, yy), line, font=body, fill=(215, 220, 230))
+        yy += 25
+    ax, ay, aw, ah = SIZE - MARGIN - 16 - 300, top + 14, 300, 168
+    lead_art(draw, ax, ay, aw, ah)
+    cap = font(SANS, 15)
+    draw.text((ax, ay + ah + 8), "The Gulf, 27 Nov: blockade, mines, fire",
+              font=cap, fill=(180, 186, 196))
 
 
-def flame(d, cx, cy, s):
-    """A small flame: orange outer teardrop, yellow inner."""
-    d.polygon([(cx - s * 0.42, cy + s * 0.35), (cx - s * 0.30, cy - s * 0.25),
-               (cx, cy - s * 0.62), (cx + s * 0.28, cy - s * 0.10),
-               (cx + s * 0.42, cy + s * 0.35)],
-              fill=ORANGE)
-    d.polygon([(cx - s * 0.20, cy + s * 0.30), (cx - s * 0.14, cy - s * 0.12),
-               (cx, cy - s * 0.34), (cx + s * 0.14, cy - s * 0.02),
-               (cx + s * 0.20, cy + s * 0.30)],
-              fill=GOLD)
-
-
-def tanker(d, x, y, w, h):
-    """A burning tanker on dark water, seen side-on."""
-    d.rectangle([x, y + h * 0.52, x + w, y + h * 0.68], fill=(52, 52, 52))
-    d.polygon([(x, y + h * 0.52), (x + w * 0.10, y + h * 0.68),
-               (x + w * 0.10, y + h * 0.52)], fill=(40, 40, 40))
-    d.rectangle([x + w * 0.66, y + h * 0.18, x + w * 0.78, y + h * 0.52],
-                fill=(178, 32, 44))
-    d.rectangle([x + w * 0.12, y + h * 0.30, x + w * 0.58, y + h * 0.52],
-                fill=(110, 110, 110))
-    for i, r in enumerate((7, 5, 4)):
-        d.ellipse([x + w * 0.70 + i * 8 - r, y + h * 0.18 - 14 - i * 12 - r,
-                   x + w * 0.70 + i * 8 + r, y + h * 0.18 - 14 - i * 12 + r],
-                  fill=(150, 150, 150))
-    flame(d, x + w * 0.22, y + h * 0.22, 34)
-    flame(d, x + w * 0.48, y + h * 0.26, 26)
-    d.rectangle([x, y + h * 0.68, x + w, y + h], fill=(24, 68, 110))
-    for i in range(5):
-        d.arc([x + i * w / 5, y + h * 0.74, x + (i + 1) * w / 5, y + h * 0.92],
-              start=0, end=180, fill=(210, 225, 240), width=2)
-
-
-def drone(d, cx, cy, s):
-    """A quadcopter drone, top-down."""
-    d.ellipse([cx - s * 0.22, cy - s * 0.16, cx + s * 0.22, cy + s * 0.16],
-              fill=(30, 30, 30))
-    for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-        ax, ay = cx + sx * s * 0.42, cy + sy * s * 0.34
-        d.line([(cx, cy), (ax, ay)], fill=(30, 30, 30), width=3)
-        d.ellipse([ax - s * 0.30, ay - 3, ax + s * 0.30, ay + 3],
-                  fill=(120, 120, 120))
-    d.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=RED)
-
-
-def missile(d, x, y, w, h):
-    """A missile flying right: nose, body, fins, flame trail."""
-    d.polygon([(x + w * 0.62, y + h * 0.30), (x + w * 0.98, y + h * 0.50),
-               (x + w * 0.62, y + h * 0.70)], fill=(70, 70, 70))
-    d.rectangle([x + w * 0.18, y + h * 0.34, x + w * 0.64, y + h * 0.66],
-                fill=(90, 90, 90))
-    d.polygon([(x + w * 0.18, y + h * 0.34), (x + w * 0.02, y + h * 0.14),
-               (x + w * 0.30, y + h * 0.36)], fill=(178, 32, 44))
-    d.polygon([(x + w * 0.18, y + h * 0.66), (x + w * 0.02, y + h * 0.86),
-               (x + w * 0.30, y + h * 0.64)], fill=(178, 32, 44))
-    flame(d, x + w * 0.02, y + h * 0.50, 18)
-
-
-def tower(d, x, y, w, h, colour):
-    d.rectangle([x + w * 0.18, y + h * 0.08, x + w * 0.82, y + h], fill=colour)
-    d.rectangle([x + w * 0.38, y, x + w * 0.62, y + h * 0.10], fill=colour)
-    for r in range(4):
-        for c in range(3):
-            d.rectangle([x + w * (0.28 + c * 0.20), y + h * (0.20 + r * 0.20),
-                         x + w * (0.40 + c * 0.20), y + h * (0.30 + r * 0.20)],
-                        fill=PAPER)
-
-
-def stars_ring(d, cx, cy, r, colour):
-    import math
-    for i in range(8):
-        a = math.pi * 2 * i / 8 - math.pi / 2
-        sx, sy = cx + r * math.cos(a), cy + r * math.sin(a)
-        d.polygon([(sx, sy - 6), (sx + 2, sy - 2), (sx + 6, sy),
-                   (sx + 2, sy + 2), (sx, sy + 6), (sx - 2, sy + 2),
-                   (sx - 6, sy), (sx - 2, sy - 2)], fill=colour)
-
-
-def chart_down(d, x, y, w, h, colour):
-    pts = [(x, y + h * 0.25), (x + w * 0.30, y + h * 0.35),
-           (x + w * 0.55, y + h * 0.60), (x + w * 0.80, y + h * 0.70)]
-    d.line(pts, fill=colour, width=4, joint="curve")
-    d.polygon([(x + w, y + h * 0.78), (x + w - 12, y + h * 0.62),
-               (x + w - 2, y + h * 0.98)], fill=colour)
-
-
-def barrel(d, x, y, w, h, colour):
-    d.rounded_rectangle([x + w * 0.20, y + h * 0.10, x + w * 0.80, y + h * 0.95],
-                        radius=6, fill=colour)
-    d.line([(x + w * 0.20, y + h * 0.32), (x + w * 0.80, y + h * 0.32)],
-           fill=PAPER, width=2)
-    d.line([(x + w * 0.20, y + h * 0.68), (x + w * 0.80, y + h * 0.68)],
-           fill=PAPER, width=2)
-    d.ellipse([x + w * 0.42, y + h * 0.42, x + w * 0.58, y + h * 0.58],
-              fill=GOLD)
-
-
-def dove(d, x, y, w, h, colour):
-    d.ellipse([x + w * 0.08, y + h * 0.35, x + w * 0.68, y + h * 0.78],
-              fill=colour)
-    d.ellipse([x + w * 0.55, y + h * 0.18, x + w * 0.82, y + h * 0.48],
-              fill=colour)
-    d.polygon([(x + w * 0.08, y + h * 0.50), (x - w * 0.06, y + h * 0.62),
-               (x + w * 0.14, y + h * 0.66)], fill=colour)
-    d.polygon([(x + w * 0.30, y + h * 0.30), (x + w * 0.55, y + h * 0.05),
-               (x + w * 0.62, y + h * 0.34)], fill=colour)
-    d.polygon([(x + w * 0.82, y + h * 0.30), (x + w * 0.96, y + h * 0.34),
-               (x + w * 0.82, y + h * 0.40)], fill=ORANGE)
-
-
-def rocket(d, x, y, w, h, colour):
-    d.polygon([(x + w * 0.50, y), (x + w * 0.74, y + h * 0.45),
-               (x + w * 0.62, y + h * 0.62), (x + w * 0.38, y + h * 0.62),
-               (x + w * 0.26, y + h * 0.45)], fill=colour)
-    d.ellipse([x + w * 0.40, y + h * 0.22, x + w * 0.60, y + h * 0.38],
-              fill=PAPER)
-    d.polygon([(x + w * 0.38, y + h * 0.62), (x + w * 0.28, y + h * 0.82),
-               (x + w * 0.48, y + h * 0.68)], fill=colour)
-    d.polygon([(x + w * 0.62, y + h * 0.62), (x + w * 0.72, y + h * 0.82),
-               (x + w * 0.52, y + h * 0.68)], fill=colour)
-    flame(d, x + w * 0.50, y + h * 0.82, 22)
+def glyph(draw, kind, x, y, s, colour):
+    """One tiny pictogram per card, drawn from rectangles and polygons."""
+    if kind == "drone":
+        draw.ellipse([x + s // 2 - 8, y + s // 2 - 5, x + s // 2 + 8, y + s // 2 + 5],
+                     fill=colour)
+        for dx in (-18, 18):
+            draw.ellipse([x + s // 2 + dx - 12, y + s // 2 - 3,
+                          x + s // 2 + dx + 12, y + s // 2 + 3], fill=colour)
+    elif kind == "building":
+        draw.rectangle([x + 14, y + 6, x + s - 14, y + s - 6], fill=colour)
+        for row in range(3):
+            for col in range(2):
+                draw.rectangle([x + 20 + col * 14, y + 12 + row * 16,
+                                x + 28 + col * 14, y + 20 + row * 16],
+                               fill=CREAM)
+    elif kind == "chart":
+        bars = [14, 26, 40]
+        for i, bh in enumerate(bars):
+            draw.rectangle([x + 8 + i * 18, y + s - 8 - bh, x + 20 + i * 18, y + s - 8],
+                           fill=colour)
+        draw.line([(x + 4, y + s - 44), (x + s - 4, y + 8)], fill=RED, width=3)
+    elif kind == "ship":
+        draw.polygon([(x + 6, y + s - 18), (x + s - 6, y + s - 18),
+                      (x + s - 14, y + s - 6), (x + 14, y + s - 6)], fill=colour)
+        draw.rectangle([x + s // 2 - 2, y + 8, x + s // 2 + 2, y + s - 18], fill=colour)
+        draw.polygon([(x + s // 2 + 2, y + 10), (x + s - 10, y + 26),
+                      (x + s // 2 + 2, y + 26)], fill=RED)
+    elif kind == "ballot":
+        draw.rectangle([x + 8, y + 16, x + s - 8, y + s - 8], fill=colour)
+        draw.rectangle([x + 16, y + 8, x + s - 16, y + 16], fill=INK)
+        draw.line([(x + 16, y + s - 24), (x + s - 16, y + s - 24)],
+                  fill=CREAM, width=3)
+    elif kind == "barrel":
+        draw.rectangle([x + 14, y + 8, x + s - 14, y + s - 8], fill=colour)
+        draw.line([(x + 14, y + 20), (x + s - 14, y + 20)], fill=CREAM, width=3)
+        draw.line([(x + 14, y + s - 20), (x + s - 14, y + s - 20)], fill=CREAM, width=3)
+    elif kind == "storm":
+        for cx, cy, r in ((x + 20, y + 26, 12), (x + 32, y + 20, 14), (x + 44, y + 28, 11)):
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=colour)
+        draw.polygon([(x + 34, y + 34), (x + 24, y + s - 8), (x + 32, y + s - 8),
+                      (x + 26, y + 44), (x + 38, y + 44), (x + 30, y + s - 8)],
+                     fill=(255, 200, 0))
+    elif kind == "plane":
+        draw.polygon([(x + 6, y + s // 2), (x + s - 6, y + s // 2 - 8),
+                      (x + s - 6, y + s // 2 + 8)], fill=colour)
+        draw.polygon([(x + s // 2 - 6, y + s // 2 - 6), (x + s // 2 + 10, y + 4),
+                      (x + s // 2 + 16, y + 4), (x + s // 2 + 2, y + s // 2 - 6)],
+                     fill=colour)
+        draw.polygon([(x + s // 2 - 6, y + s // 2 + 6), (x + s // 2 + 10, y + s - 4),
+                      (x + s // 2 + 16, y + s - 4), (x + s // 2 + 2, y + s // 2 + 6)],
+                     fill=colour)
 
 
 CARDS = [
-    ("UKRAINE", RED, "missile",
+    ("UKRAINE", (178, 34, 34), "drone",
      "155 drones hit Ukraine overnight",
      "155 drones, 83 jet-powered; 110 downed, Kyiv says. One killed; Estonia scrambled NATO jets."),
-    ("GAZA", RED, "tower",
+    ("GAZA", (178, 34, 34), "building",
      "Hamas chief's son survives strike",
      "Izzeldeen al-Hayya and his family survive a dawn strike, Hamas says, a day after 10 were killed."),
-    ("RUSSIA", BLUE, "chart",
+    ("RUSSIA", (24, 68, 140), "chart",
      "Record $609bn defence budget",
      "Moscow approves a record defence budget for 2027, the largest since the Soviet era."),
-    ("LIBYA", NAVY, "rocket",
+    ("LIBYA", (26, 38, 66), "ship",
      "Russian flotilla turns back",
      "Convoy bound for Libya turns back after sea drones sank a corvette in Benghazi, sources say."),
-    ("NEW ZEALAND", TEAL, "dove",
+    ("NEW ZEALAND", (0, 120, 110), "ballot",
      "Hung parliament after final count",
-     "Luxon's coalition holds 65 of 130 seats, one short; Opportunity, with seven seats, is kingmaker."),
-    ("OIL", (120, 72, 0), "barrel",
+     "Luxon coalition holds 65 of 130 seats, one short; Opportunity, with seven seats, is kingmaker."),
+    ("OIL", (140, 90, 0), "barrel",
      "Brent near $98 as Gulf burns",
      "Oil heads for its first weekly gain in four; OPEC+ meets Sunday amid fears of tighter Gulf supply."),
-    ("AMERICA", BLUE, "stars",
+    ("AMERICA", (24, 68, 140), "storm",
      "Thanksgiving storms cut power",
      "A nor'easter leaves 900,000+ homes dark on the US East Coast; the Macy's parade is postponed."),
-    ("AVIATION", ORANGE, "flame",
+    ("AVIATION", (220, 90, 0), "plane",
      "Norse Atlantic grounds fleet",
      "Airline suspends all flights and will file for bankruptcy as the Iran war lifts jet fuel prices."),
 ]
 
-ICONS = {
-    "missile": lambda d, x, y, w, h, c: missile(d, x, y, w, h),
-    "tower": lambda d, x, y, w, h, c: tower(d, x, y, w, h, c),
-    "stars": lambda d, x, y, w, h, c: stars_ring(d, x + w / 2, y + h / 2, w * 0.34, c),
-    "chart": lambda d, x, y, w, h, c: chart_down(d, x, y, w, h, c),
-    "barrel": lambda d, x, y, w, h, c: barrel(d, x, y, w, h, c),
-    "flame": lambda d, x, y, w, h, c: flame(d, x + w / 2, y + h / 2, w * 0.85),
-    "rocket": lambda d, x, y, w, h, c: rocket(d, x, y, w, h, c),
-    "dove": lambda d, x, y, w, h, c: dove(d, x, y, w, h, c),
-}
+
+def card_grid(draw):
+    x0, y0 = MARGIN, 390
+    cw, ch, gap = (CONTENT_W - 16) // 2, 126, 16
+    tag_f = font(SANS_B, 18)
+    head_f = font(SERIF_B, 23)
+    body_f = font(SANS, 15)
+    for i, (tag, colour, kind, headline, body) in enumerate(CARDS):
+        col, row = i % 2, i // 2
+        x = x0 + col * (cw + gap)
+        y = y0 + row * (ch + 8)
+        draw.rectangle([x, y, x + cw, y + ch], fill=CARD_BG, outline=CARD_EDGE, width=1)
+        draw.rectangle([x, y, x + cw, y + 5], fill=colour)
+        draw.text((x + 12, y + 11), tag, font=tag_f, fill=colour)
+        text_w = cw - 24 - 62
+        hlines = wrap(draw, headline, head_f, text_w, max_lines=2)
+        yy = y + 34
+        for line in hlines:
+            draw.text((x + 12, yy), line, font=head_f, fill=INK)
+            yy += 25
+        yy += 2
+        for line in wrap(draw, body, body_f, text_w, max_lines=2):
+            draw.text((x + 12, yy), line, font=body_f, fill=(60, 60, 60))
+            yy += 18
+        glyph(draw, kind, x + cw - 62, y + 34, 52, colour)
+
+
+def ticker_and_footer(draw):
+    items = ("Zelenskyy warns of a new mass Russian strike \u2022 Trump welcomes "
+             "Putin at Florida G20 \u2022 Karachi collapse toll rises to 7; 14 missing "
+             "\u2022 Spain votes Sunday \u2022 Italy bans burqas in schools \u2022 "
+             "Niger attack kills 13 guards \u2022 Congo Ebola passes 12,000 cases "
+             "\u2022 France slips into recession")
+    tick_f = font(SANS_B, 17)
+    yy = 922
+    for line in wrap(draw, "ALSO: " + items, tick_f, CONTENT_W):
+        draw.text((MARGIN, yy), line, font=tick_f, fill=INK)
+        yy += 22
+    draw.line([(MARGIN, 998), (SIZE - MARGIN, 998)], fill=GREY, width=1)
+    foot_f = font(SANS, 13)
+    draw.text((MARGIN, 1004),
+              "Reported 27 Nov 2026  \u2022  Sources: Reuters, AP, AFP, Al Jazeera, "
+              "Gulf News, Kyiv Post, Dawn, Moneycontrol  \u2022  Claims labelled as reported.",
+              font=foot_f, fill=GREY)
 
 
 def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    M = 40
-    # --- masthead ---
-    d.text((M, 20), "THE WORLD IN ONE DAY", font=F(SERIF, 52), fill=INK)
-    d.text((M, 86), "FRIDAY  \u2022  27 NOVEMBER 2026", font=F(SANS_B, 26),
-           fill=RED)
-    d.text((W - M - 210, 90), "ONE DAY \u2022 ONE PAGE", font=F(SANS_B, 18),
-           fill=MUTED)
-    d.line([(M, 124), (W - M, 124)], fill=RULE, width=3)
-    d.line([(M, 129), (W - M, 129)], fill=RULE, width=1)
-
-    # --- lead: dark panel on the widening Gulf war ---
-    px, py, pw, ph = M, 140, W - 2 * M, 250
-    d.rectangle([px, py, px + pw, py + ph], fill=NAVY)
-    d.rectangle([px, py, px + pw, py + ph], outline=(10, 18, 38), width=2)
-    lx = px + 24
-    d.text((lx, py + 16), "THE GULF  \u2022  IRAN WAR \u2014 WIDENS",
-           font=F(SANS_B, 19), fill=(255, 138, 112))
-    head = wrap(d, "US DISABLES SHIP AS TWO MORE TANKERS HIT MINES",
-                F(SERIF, 36), 560)
-    y = draw_lines(d, lx, py + 46, head, F(SERIF, 36), (255, 255, 255), 2)
-    deck = wrap(d,
-                "CENTCOM disabled the Pacific Archer in the Gulf of Oman as it "
-                "tried to run the US blockade. Two tankers hit mines in Hormuz; "
-                "Kuwait summoned Iran's envoy; Trump claims \u201cvictory at hand\u201d.",
-                F(SANS, 17), 560)
-    draw_lines(d, lx, y + 8, deck, F(SANS, 17), (214, 220, 232), 4)
-    # illustration: burning tanker under a drone, right of the panel
-    ix, iy, iw, ih = px + pw - 330, py + 18, 306, 200
-    d.rectangle([ix, iy, ix + iw, iy + ih], fill=(150, 195, 225))
-    tanker(d, ix + 18, iy + 78, iw - 36, 96)
-    drone(d, ix + iw - 62, iy + 34, 56)
-    d.text((ix, iy + ih + 8), "The Gulf, 27 Nov: blockade, mines, fire",
-           font=F(SANS, 14), fill=(160, 170, 190))
-
-    # --- story cards: 2 columns x 4 rows ---
-    gx, gy = M, 402
-    cw = (W - 2 * M - 14) // 2
-    ch, gap = 116, 12
-    for i, (tag, colour, icon, head, deck) in enumerate(CARDS):
-        cx = gx + (i % 2) * (cw + 14)
-        cy = gy + (i // 2) * (ch + gap)
-        d.rectangle([cx, cy, cx + cw, cy + ch], fill=CARD, outline=(200, 196, 186))
-        d.rectangle([cx, cy, cx + cw, cy + 6], fill=colour)
-        tx = cx + 14
-        d.text((tx, cy + 14), tag, font=F(SANS_B, 16), fill=colour)
-        hw = cw - 28 - 52
-        hl = wrap(d, head, F(SERIF, 21), hw)
-        y = draw_lines(d, tx, cy + 36, hl[:2], F(SERIF, 21), INK, 1)
-        dl = wrap(d, deck, F(SANS, 14), hw)
-        draw_lines(d, tx, y + 2, dl[:2], F(SANS, 14), (52, 52, 52), 2)
-        ICONS[icon](d, cx + cw - 52, cy + 44, 40, 44, colour)
-
-    # --- ticker of the day's other news ---
-    ty = gy + 4 * ch + 3 * gap + 12
-    d.line([(M, ty), (W - M, ty)], fill=RULE, width=2)
-    ticker = ("ALSO:  Zelenskyy warns of a new mass Russian strike  \u2022  "
-              "Trump welcomes Putin at Florida G20  \u2022  Karachi collapse "
-              "toll rises to 7; 14 missing  \u2022  Spain votes Sunday  "
-              "\u2022  Italy bans burqas in schools  \u2022  Niger attack kills "
-              "13 guards  \u2022  Congo Ebola passes 12,000 cases  \u2022  "
-              "France slips into recession")
-    tl = wrap(d, ticker, F(SANS_B, 15), W - 2 * M)
-    draw_lines(d, M, ty + 10, tl, F(SANS_B, 15), INK, 4)
-    fy = ty + 10 + len(tl) * 19 + 8
-    d.line([(M, fy), (W - M, fy)], fill=(180, 176, 168), width=1)
-    d.text((M, fy + 8),
-           "Reported 27 Nov 2026  \u2022  Sources: Reuters, AP, AFP, Al Jazeera, "
-           "Gulf News, Kyiv Post, Dawn, Moneycontrol  \u2022  Claims labelled "
-           "as reported.",
-           font=F(SANS, 13), fill=MUTED)
-    img.save("entry.png", optimize=True)
-    print("saved entry.png", img.size)
+    canvas = Image.new("RGB", (SIZE, SIZE), CREAM)
+    draw = ImageDraw.Draw(canvas)
+    masthead(draw)
+    lead_block(draw)
+    card_grid(draw)
+    ticker_and_footer(draw)
+    canvas.save("entry.png", optimize=True)
 
 
 if __name__ == "__main__":

@@ -1,32 +1,31 @@
-// News image entry: the world news of Thursday 26 November 2026.
-//
-// The poster is entry.png, drawn by render.py from the day's verified
-// stories. This program does no drawing and no network: it reads the
-// PNG the repository holds and writes the same bytes to the output
-// directory the harness names, so both graded runs produce identical
-// output.
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const OUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? "out";
-const SOURCE = new URL("./entry.png", import.meta.url);
-const MAX_BYTES = 1048576;
+const LIMIT = 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const bytes = readFileSync(SOURCE);
-if (bytes.length > MAX_BYTES) {
-  throw new Error(`entry.png is ${bytes.length} bytes, over the 1 MiB limit`);
-}
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "out";
+const src = join(import.meta.dirname, "entry.png");
+const dst = join(outDir, "entry.png");
+
+const bytes = await readFile(src);
 if (!bytes.subarray(0, 8).equals(PNG_MAGIC)) {
   throw new Error("entry.png is not a PNG file");
 }
-mkdirSync(OUT_DIR, { recursive: true });
-const target = join(OUT_DIR, "entry.png");
-writeFileSync(target, bytes);
-const written = statSync(target).size;
-if (written !== bytes.length) {
-  throw new Error(`wrote ${written} bytes, expected ${bytes.length}`);
+if (bytes.length > LIMIT) {
+  throw new Error(`entry.png is ${bytes.length} bytes, over the 1 MiB limit`);
 }
+
+await mkdir(outDir, { recursive: true });
+await writeFile(dst, bytes);
+
+// Read back what was written and confirm it matches the source exactly.
+const written = await readFile(dst);
+if (!written.equals(bytes)) {
+  throw new Error(`${dst} does not match entry.png after writing`);
+}
+
 const digest = createHash("sha256").update(bytes).digest("hex");
-console.log(`wrote ${target} (${written} bytes) sha256=${digest}`);
+const check = await stat(dst);
+console.log(`wrote ${dst} (${check.size} bytes, sha256 ${digest})`);
